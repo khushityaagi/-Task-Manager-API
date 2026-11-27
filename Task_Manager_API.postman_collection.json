@@ -1,0 +1,1936 @@
+{
+  "info": {
+    "_postman_id": "4ffe2e8d-e9d9-42b1-bc6d-81cbe6a68445",
+    "name": "Task Manager API - Assignment Tests",
+    "description": "Run all requests in order, one iteration, against the local Django server. First request generates a unique run tag and stores IDs; later requests depend on these variables. Expected 4xx/502 responses are intentional. The parent and its children are deleted at the end; other sample tasks remain in the local database. Mocked parser type, parser call count and invalid breakdown atomicity are covered by tasks/tests.py; debug and database evidence are separate.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000",
+      "type": "string"
+    },
+    {
+      "key": "run_tag",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "parent_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "child_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "create_response",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "ai_response",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "breakdown_response",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "01 Create parent task",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "create-{{run_tag}}"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Postman parent {{run_tag}}\",\n  \"description\": \"Review notes and practice questions\",\n  \"priority\": \"medium\",\n  \"completed\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set(\"run_tag\", Date.now().toString(36) + \"-\" + Math.random().toString(36).slice(2,8));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+              "if (pm.response.code === 201) pm.collectionVariables.set(\"parent_id\", pm.response.json().id);",
+              "if (pm.response.code === 201) pm.collectionVariables.set(\"create_response\", JSON.stringify(pm.response.json()));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Retry create - same key and body",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "create-{{run_tag}}"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Postman parent {{run_tag}}\",\n  \"description\": \"Review notes and practice questions\",\n  \"priority\": \"medium\",\n  \"completed\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+              "pm.test(\"Original response replayed\", function () { pm.expect(pm.response.json()).to.deep.equal(JSON.parse(pm.collectionVariables.get(\"create_response\"))); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Create conflict - same key, changed body",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "create-{{run_tag}}"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Different title\",\n  \"description\": \"Different body\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 422\", function () { pm.response.to.have.status(422); });",
+              "pm.test(\"Consistent error envelope\", function () { const e = pm.response.json().error; pm.expect(e.code).to.be.a(\"string\"); pm.expect(e.message).to.be.a(\"string\"); pm.expect(e.details).to.be.an(\"array\"); e.details.forEach(d => {pm.expect(d.field).to.be.a(\"string\"); pm.expect(d.issue).to.be.a(\"string\");}); });",
+              "pm.test(\"Error code\", function () { pm.expect(pm.response.json().error.code).to.eql(\"IDEMPOTENCY_CONFLICT\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 List tasks",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/tasks/"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Response content\", function () { pm.expect(pm.response.json().results).to.be.an(\"array\"); pm.expect(pm.response.json().results.length).to.be.at.most(10); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 Retrieve parent",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/tasks/{{parent_id}}/"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Response content\", function () { pm.expect(String(pm.response.json().id)).to.eql(String(pm.collectionVariables.get(\"parent_id\"))); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 PUT replace task",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/{{parent_id}}/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Postman updated {{run_tag}}\",\n  \"description\": \"Review notes and practice questions\",\n  \"completed\": false,\n  \"priority\": \"high\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Response content\", function () { pm.expect(pm.response.json().priority).to.eql(\"high\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 PATCH completion",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/{{parent_id}}/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"completed\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Response content\", function () { pm.expect(pm.response.json().completed).to.eql(true); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Validation - Empty title",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"\",\n  \"description\": \"Valid description\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+              "pm.test(\"Consistent error envelope\", function () { const e = pm.response.json().error; pm.expect(e.code).to.be.a(\"string\"); pm.expect(e.message).to.be.a(\"string\"); pm.expect(e.details).to.be.an(\"array\"); e.details.forEach(d => {pm.expect(d.field).to.be.a(\"string\"); pm.expect(d.issue).to.be.a(\"string\");}); });",
+              "pm.test(\"Error code\", function () { pm.expect(pm.response.json().error.code).to.eql(\"VALIDATION_ERROR\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Validation - Empty description",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Valid title\",\n  \"description\": \"\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+              "pm.test(\"Consistent error envelope\", function () { const e = pm.response.json().error; pm.expect(e.code).to.be.a(\"string\"); pm.expect(e.message).to.be.a(\"string\"); pm.expect(e.details).to.be.an(\"array\"); e.details.forEach(d => {pm.expect(d.field).to.be.a(\"string\"); pm.expect(d.issue).to.be.a(\"string\");}); });",
+              "pm.test(\"Error code\", function () { pm.expect(pm.response.json().error.code).to.eql(\"VALIDATION_ERROR\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Validation - Missing title",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"description\": \"Valid description\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+              "pm.test(\"Consistent error envelope\", function () { const e = pm.response.json().error; pm.expect(e.code).to.be.a(\"string\"); pm.expect(e.message).to.be.a(\"string\"); pm.expect(e.details).to.be.an(\"array\"); e.details.forEach(d => {pm.expect(d.field).to.be.a(\"string\"); pm.expect(d.issue).to.be.a(\"string\");}); });",
+              "pm.test(\"Error code\", function () { pm.expect(pm.response.json().error.code).to.eql(\"VALIDATION_ERROR\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Validation - Wrong boolean type",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Test\",\n  \"description\": \"Test\",\n  \"completed\": \"true\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+              "pm.test(\"Consistent error envelope\", function () { const e = pm.response.json().error; pm.expect(e.code).to.be.a(\"string\"); pm.expect(e.message).to.be.a(\"string\"); pm.expect(e.details).to.be.an(\"array\"); e.details.forEach(d => {pm.expect(d.field).to.be.a(\"string\"); pm.expect(d.issue).to.be.a(\"string\");}); });",
+              "pm.test(\"Error code\", function () { pm.expect(pm.response.json().error.code).to.eql(\"VALIDATION_ERROR\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Validation - Impossible date",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Test\",\n  \"description\": \"Test\",\n  \"due_date\": \"2026-02-30\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+              "pm.test(\"Consistent error envelope\", function () { const e = pm.response.json().error; pm.expect(e.code).to.be.a(\"string\"); pm.expect(e.message).to.be.a(\"string\"); pm.expect(e.details).to.be.an(\"array\"); e.details.forEach(d => {pm.expect(d.field).to.be.a(\"string\"); pm.expect(d.issue).to.be.a(\"string\");}); });",
+              "pm.test(\"Error code\", function () { pm.expect(pm.response.json().error.code).to.eql(\"VALIDATION_ERROR\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Validation - Wrong date format",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Test\",\n  \"description\": \"Test\",\n  \"due_date\": \"28/11/2026\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+              "pm.test(\"Consistent error envelope\", function () { const e = pm.response.json().error; pm.expect(e.code).to.be.a(\"string\"); pm.expect(e.message).to.be.a(\"string\"); pm.expect(e.details).to.be.an(\"array\"); e.details.forEach(d => {pm.expect(d.field).to.be.a(\"string\"); pm.expect(d.issue).to.be.a(\"string\");}); });",
+              "pm.test(\"Error code\", function () { pm.expect(pm.response.json().error.code).to.eql(\"VALIDATION_ERROR\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Validation - Invalid priority",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Test\",\n  \"description\": \"Test\",\n  \"priority\": \"urgent\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+              "pm.test(\"Consistent error envelope\", function () { const e = pm.response.json().error; pm.expect(e.code).to.be.a(\"string\"); pm.expect(e.message).to.be.a(\"string\"); pm.expect(e.details).to.be.an(\"array\"); e.details.forEach(d => {pm.expect(d.field).to.be.a(\"string\"); pm.expect(d.issue).to.be.a(\"string\");}); });",
+              "pm.test(\"Error code\", function () { pm.expect(pm.response.json().error.code).to.eql(\"VALIDATION_ERROR\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Validation - Wrong title type",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": 123,\n  \"description\": \"Test\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+              "pm.test(\"Consistent error envelope\", function () { const e = pm.response.json().error; pm.expect(e.code).to.be.a(\"string\"); pm.expect(e.message).to.be.a(\"string\"); pm.expect(e.details).to.be.an(\"array\"); e.details.forEach(d => {pm.expect(d.field).to.be.a(\"string\"); pm.expect(d.issue).to.be.a(\"string\");}); });",
+              "pm.test(\"Error code\", function () { pm.expect(pm.response.json().error.code).to.eql(\"VALIDATION_ERROR\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Validation - malformed JSON",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"title\":",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+              "pm.test(\"Consistent error envelope\", function () { const e = pm.response.json().error; pm.expect(e.code).to.be.a(\"string\"); pm.expect(e.message).to.be.a(\"string\"); pm.expect(e.details).to.be.an(\"array\"); e.details.forEach(d => {pm.expect(d.field).to.be.a(\"string\"); pm.expect(d.issue).to.be.a(\"string\");}); });",
+              "pm.test(\"Error code\", function () { pm.expect(pm.response.json().error.code).to.eql(\"VALIDATION_ERROR\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Validation - failed key not consumed",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "fix-{{run_tag}}"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"\",\n  \"description\": \"Retry test\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+              "pm.test(\"Consistent error envelope\", function () { const e = pm.response.json().error; pm.expect(e.code).to.be.a(\"string\"); pm.expect(e.message).to.be.a(\"string\"); pm.expect(e.details).to.be.an(\"array\"); e.details.forEach(d => {pm.expect(d.field).to.be.a(\"string\"); pm.expect(d.issue).to.be.a(\"string\");}); });",
+              "pm.test(\"Error code\", function () { pm.expect(pm.response.json().error.code).to.eql(\"VALIDATION_ERROR\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Validation - corrected request with same key",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "fix-{{run_tag}}"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Corrected {{run_tag}}\",\n  \"description\": \"Retry test\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "AI - create tomorrow task",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "ai-{{run_tag}}"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/from-text/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"text\": \"Remind me to pay rent tomorrow\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+              "if (pm.response.code === 201) pm.collectionVariables.set(\"ai_response\", JSON.stringify(pm.response.json()));",
+              "pm.test(\"Response content\", function () { const r=pm.response.json(); pm.expect(r.title).to.eql(\"Pay rent\"); pm.expect(r.due_date).to.match(/^\\d{4}-\\d{2}-\\d{2}$/); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "AI - replay same key",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "ai-{{run_tag}}"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/from-text/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"text\": \"Remind me to pay rent tomorrow\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+              "pm.test(\"Response content\", function () { pm.expect(pm.response.json()).to.deep.equal(JSON.parse(pm.collectionVariables.get(\"ai_response\"))); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "AI - key conflict",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "ai-{{run_tag}}"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/from-text/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"text\": \"Different task tomorrow\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 422\", function () { pm.response.to.have.status(422); });",
+              "pm.test(\"Consistent error envelope\", function () { const e = pm.response.json().error; pm.expect(e.code).to.be.a(\"string\"); pm.expect(e.message).to.be.a(\"string\"); pm.expect(e.details).to.be.an(\"array\"); e.details.forEach(d => {pm.expect(d.field).to.be.a(\"string\"); pm.expect(d.issue).to.be.a(\"string\");}); });",
+              "pm.test(\"Error code\", function () { pm.expect(pm.response.json().error.code).to.eql(\"IDEMPOTENCY_CONFLICT\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "AI - monthly recurrence",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/from-text/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"text\": \"Remind me to pay rent on the 1st of every month\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+              "pm.test(\"Response content\", function () { const r=pm.response.json(); pm.expect(r.title).to.eql(\"Pay rent\"); pm.expect(r.recurrence).to.eql(\"monthly\"); pm.expect(r.due_date).to.match(/-01$/); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "AI - empty text",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/from-text/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"text\": \"\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+              "pm.test(\"Consistent error envelope\", function () { const e = pm.response.json().error; pm.expect(e.code).to.be.a(\"string\"); pm.expect(e.message).to.be.a(\"string\"); pm.expect(e.details).to.be.an(\"array\"); e.details.forEach(d => {pm.expect(d.field).to.be.a(\"string\"); pm.expect(d.issue).to.be.a(\"string\");}); });",
+              "pm.test(\"Error code\", function () { pm.expect(pm.response.json().error.code).to.eql(\"VALIDATION_ERROR\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "AI - parser exception",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/from-text/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"text\": \"Remind me to pay rent on the 32nd of every month\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 502\", function () { pm.response.to.have.status(502); });",
+              "pm.test(\"Consistent error envelope\", function () { const e = pm.response.json().error; pm.expect(e.code).to.be.a(\"string\"); pm.expect(e.message).to.be.a(\"string\"); pm.expect(e.details).to.be.an(\"array\"); e.details.forEach(d => {pm.expect(d.field).to.be.a(\"string\"); pm.expect(d.issue).to.be.a(\"string\");}); });",
+              "pm.test(\"Error code\", function () { pm.expect(pm.response.json().error.code).to.eql(\"PARSER_ERROR\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "AI - invalid generated title",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/from-text/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"text\": \"Remind me to tomorrow\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 502\", function () { pm.response.to.have.status(502); });",
+              "pm.test(\"Consistent error envelope\", function () { const e = pm.response.json().error; pm.expect(e.code).to.be.a(\"string\"); pm.expect(e.message).to.be.a(\"string\"); pm.expect(e.details).to.be.an(\"array\"); e.details.forEach(d => {pm.expect(d.field).to.be.a(\"string\"); pm.expect(d.issue).to.be.a(\"string\");}); });",
+              "pm.test(\"Error code\", function () { pm.expect(pm.response.json().error.code).to.eql(\"PARSER_INVALID_OUTPUT\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Subtasks - create child",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/{{parent_id}}/subtasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Manual child {{run_tag}}\",\n  \"description\": \"Manual child\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+              "if (pm.response.code === 201) pm.collectionVariables.set(\"child_id\", pm.response.json().id);",
+              "pm.test(\"Response content\", function () { pm.expect(String(pm.response.json().parent)).to.eql(String(pm.collectionVariables.get(\"parent_id\"))); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Subtasks - list children",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/tasks/{{parent_id}}/subtasks/"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Response content\", function () { pm.expect(pm.response.json().map(x=>String(x.id))).to.include(String(pm.collectionVariables.get(\"child_id\"))); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Subtasks - reject nesting",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/{{child_id}}/subtasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Nested child\",\n  \"description\": \"Invalid\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+              "pm.test(\"Consistent error envelope\", function () { const e = pm.response.json().error; pm.expect(e.code).to.be.a(\"string\"); pm.expect(e.message).to.be.a(\"string\"); pm.expect(e.details).to.be.an(\"array\"); e.details.forEach(d => {pm.expect(d.field).to.be.a(\"string\"); pm.expect(d.issue).to.be.a(\"string\");}); });",
+              "pm.test(\"Error code\", function () { pm.expect(pm.response.json().error.code).to.eql(\"VALIDATION_ERROR\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Breakdown - create two children",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "breakdown-{{run_tag}}"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/{{parent_id}}/breakdown/",
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+              "if (pm.response.code === 201) pm.collectionVariables.set(\"breakdown_response\", JSON.stringify(pm.response.json()));",
+              "pm.test(\"Response content\", function () { const r=pm.response.json(); pm.expect(r.map(x=>x.title)).to.deep.equal([\"Review notes\",\"Practice questions\"]); r.forEach(x=>{pm.expect(x.completed).to.eql(false); pm.expect(x.priority).to.eql(\"high\");}); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Breakdown - retry same key",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "breakdown-{{run_tag}}"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/{{parent_id}}/breakdown/",
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+              "pm.test(\"Response content\", function () { pm.expect(pm.response.json()).to.deep.equal(JSON.parse(pm.collectionVariables.get(\"breakdown_response\"))); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Breakdown - conflict",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "breakdown-{{run_tag}}"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/{{parent_id}}/breakdown/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"changed\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 422\", function () { pm.response.to.have.status(422); });",
+              "pm.test(\"Consistent error envelope\", function () { const e = pm.response.json().error; pm.expect(e.code).to.be.a(\"string\"); pm.expect(e.message).to.be.a(\"string\"); pm.expect(e.details).to.be.an(\"array\"); e.details.forEach(d => {pm.expect(d.field).to.be.a(\"string\"); pm.expect(d.issue).to.be.a(\"string\");}); });",
+              "pm.test(\"Error code\", function () { pm.expect(pm.response.json().error.code).to.eql(\"IDEMPOTENCY_CONFLICT\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Breakdown - reject child",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/{{child_id}}/breakdown/",
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+              "pm.test(\"Consistent error envelope\", function () { const e = pm.response.json().error; pm.expect(e.code).to.be.a(\"string\"); pm.expect(e.message).to.be.a(\"string\"); pm.expect(e.details).to.be.an(\"array\"); e.details.forEach(d => {pm.expect(d.field).to.be.a(\"string\"); pm.expect(d.issue).to.be.a(\"string\");}); });",
+              "pm.test(\"Error code\", function () { pm.expect(pm.response.json().error.code).to.eql(\"VALIDATION_ERROR\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Subtasks - verify no duplicates",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/tasks/{{parent_id}}/subtasks/"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Response content\", function () { pm.expect(pm.response.json()).to.have.lengthOf(3); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Seed pagination task 01",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Rent-{{run_tag}} Task 1\",\n  \"description\": \"Pagination test {{run_tag}}\",\n  \"completed\": true,\n  \"priority\": \"high\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Seed pagination task 02",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Rent-{{run_tag}} Task 2\",\n  \"description\": \"Pagination test {{run_tag}}\",\n  \"completed\": true,\n  \"priority\": \"high\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Seed pagination task 03",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Rent-{{run_tag}} Task 3\",\n  \"description\": \"Pagination test {{run_tag}}\",\n  \"completed\": true,\n  \"priority\": \"high\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Seed pagination task 04",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Rent-{{run_tag}} Task 4\",\n  \"description\": \"Pagination test {{run_tag}}\",\n  \"completed\": true,\n  \"priority\": \"high\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Seed pagination task 05",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Rent-{{run_tag}} Task 5\",\n  \"description\": \"Pagination test {{run_tag}}\",\n  \"completed\": true,\n  \"priority\": \"high\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Seed pagination task 06",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Rent-{{run_tag}} Task 6\",\n  \"description\": \"Pagination test {{run_tag}}\",\n  \"completed\": true,\n  \"priority\": \"high\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Seed pagination task 07",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Rent-{{run_tag}} Task 7\",\n  \"description\": \"Pagination test {{run_tag}}\",\n  \"completed\": true,\n  \"priority\": \"high\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Seed pagination task 08",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Rent-{{run_tag}} Task 8\",\n  \"description\": \"Pagination test {{run_tag}}\",\n  \"completed\": true,\n  \"priority\": \"high\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Seed pagination task 09",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Rent-{{run_tag}} Task 9\",\n  \"description\": \"Pagination test {{run_tag}}\",\n  \"completed\": true,\n  \"priority\": \"high\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Seed pagination task 10",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Rent-{{run_tag}} Task 10\",\n  \"description\": \"Pagination test {{run_tag}}\",\n  \"completed\": true,\n  \"priority\": \"high\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Seed pagination task 11",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Rent-{{run_tag}} Task 11\",\n  \"description\": \"Pagination test {{run_tag}}\",\n  \"completed\": true,\n  \"priority\": \"high\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Seed pagination task 12",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Rent-{{run_tag}} Task 12\",\n  \"description\": \"Pagination test {{run_tag}}\",\n  \"completed\": true,\n  \"priority\": \"high\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Pagination - page 1",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/tasks/?search=rent-{{run_tag}}&page=1"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Response content\", function () { const r=pm.response.json(); pm.expect(r.count).to.eql(12); pm.expect(r.results).to.have.lengthOf(10); pm.expect(r.next).to.be.a(\"string\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Pagination - page 2",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/tasks/?search=rent-{{run_tag}}&page=2"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Response content\", function () { const r=pm.response.json(); pm.expect(r.results).to.have.lengthOf(2); pm.expect(r.next).to.eql(null); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Filter - completed",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/tasks/?completed=true"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Response content\", function () { const r=pm.response.json().results; pm.expect(r.length).to.be.above(0); r.forEach(x=>pm.expect(x.completed).to.eql(true)); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Filter - high priority",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/tasks/?priority=high"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Response content\", function () { const r=pm.response.json().results; pm.expect(r.length).to.be.above(0); r.forEach(x=>pm.expect(x.priority).to.eql(\"high\")); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Search - title",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/tasks/?search=rent-{{run_tag}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Response content\", function () { pm.expect(pm.response.json().count).to.eql(12); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Search - description",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/tasks/?search=Pagination%20test%20{{run_tag}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Response content\", function () { pm.expect(pm.response.json().count).to.eql(12); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Ordering - newest first",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/tasks/?search=rent-{{run_tag}}&ordering=-created_at"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Response content\", function () { const r=pm.response.json().results; pm.expect(r[0].title).to.match(/Task 12$/); for(let i=1;i<r.length;i++) pm.expect(r[i-1].created_at >= r[i].created_at).to.eql(true); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Priority - custom endpoint",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/tasks/priority/high/"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Response content\", function () { const r=pm.response.json().results; pm.expect(r.length).to.be.above(0); r.forEach(x=>pm.expect(x.priority).to.eql(\"high\")); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Priority - invalid custom level",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/tasks/priority/urgent/"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+              "pm.test(\"Consistent error envelope\", function () { const e = pm.response.json().error; pm.expect(e.code).to.be.a(\"string\"); pm.expect(e.message).to.be.a(\"string\"); pm.expect(e.details).to.be.an(\"array\"); e.details.forEach(d => {pm.expect(d.field).to.be.a(\"string\"); pm.expect(d.issue).to.be.a(\"string\");}); });",
+              "pm.test(\"Error code\", function () { pm.expect(pm.response.json().error.code).to.eql(\"VALIDATION_ERROR\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Combined - filters search ordering page 2",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/tasks/?completed=true&priority=high&search=rent-{{run_tag}}&ordering=-created_at&page=2"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Response content\", function () { const r=pm.response.json(); pm.expect(r.count).to.eql(12); pm.expect(r.results).to.have.lengthOf(2); pm.expect(r.results.map(x=>x.title.split(\" \").pop())).to.deep.equal([\"2\",\"1\"]); r.results.forEach(x=>{pm.expect(x.completed).to.eql(true); pm.expect(x.priority).to.eql(\"high\");}); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Delete - parent and cascade",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": "{{base_url}}/api/tasks/{{parent_id}}/"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 204\", function () { pm.response.to.have.status(204); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "404 - deleted parent",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/tasks/{{parent_id}}/"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 404\", function () { pm.response.to.have.status(404); });",
+              "pm.test(\"Consistent error envelope\", function () { const e = pm.response.json().error; pm.expect(e.code).to.be.a(\"string\"); pm.expect(e.message).to.be.a(\"string\"); pm.expect(e.details).to.be.an(\"array\"); e.details.forEach(d => {pm.expect(d.field).to.be.a(\"string\"); pm.expect(d.issue).to.be.a(\"string\");}); });",
+              "pm.test(\"Error code\", function () { pm.expect(pm.response.json().error.code).to.eql(\"NOT_FOUND\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "404 - deleted child",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/tasks/{{child_id}}/"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 404\", function () { pm.response.to.have.status(404); });",
+              "pm.test(\"Consistent error envelope\", function () { const e = pm.response.json().error; pm.expect(e.code).to.be.a(\"string\"); pm.expect(e.message).to.be.a(\"string\"); pm.expect(e.details).to.be.an(\"array\"); e.details.forEach(d => {pm.expect(d.field).to.be.a(\"string\"); pm.expect(d.issue).to.be.a(\"string\");}); });",
+              "pm.test(\"Error code\", function () { pm.expect(pm.response.json().error.code).to.eql(\"NOT_FOUND\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "404 - PUT deleted parent",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/{{parent_id}}/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Test\",\n  \"description\": \"Test\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 404\", function () { pm.response.to.have.status(404); });",
+              "pm.test(\"Consistent error envelope\", function () { const e = pm.response.json().error; pm.expect(e.code).to.be.a(\"string\"); pm.expect(e.message).to.be.a(\"string\"); pm.expect(e.details).to.be.an(\"array\"); e.details.forEach(d => {pm.expect(d.field).to.be.a(\"string\"); pm.expect(d.issue).to.be.a(\"string\");}); });",
+              "pm.test(\"Error code\", function () { pm.expect(pm.response.json().error.code).to.eql(\"NOT_FOUND\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "404 - PATCH deleted parent",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/tasks/{{parent_id}}/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"completed\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 404\", function () { pm.response.to.have.status(404); });",
+              "pm.test(\"Consistent error envelope\", function () { const e = pm.response.json().error; pm.expect(e.code).to.be.a(\"string\"); pm.expect(e.message).to.be.a(\"string\"); pm.expect(e.details).to.be.an(\"array\"); e.details.forEach(d => {pm.expect(d.field).to.be.a(\"string\"); pm.expect(d.issue).to.be.a(\"string\");}); });",
+              "pm.test(\"Error code\", function () { pm.expect(pm.response.json().error.code).to.eql(\"NOT_FOUND\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "404 - DELETE deleted parent",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": "{{base_url}}/api/tasks/{{parent_id}}/"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 404\", function () { pm.response.to.have.status(404); });",
+              "pm.test(\"Consistent error envelope\", function () { const e = pm.response.json().error; pm.expect(e.code).to.be.a(\"string\"); pm.expect(e.message).to.be.a(\"string\"); pm.expect(e.details).to.be.an(\"array\"); e.details.forEach(d => {pm.expect(d.field).to.be.a(\"string\"); pm.expect(d.issue).to.be.a(\"string\");}); });",
+              "pm.test(\"Error code\", function () { pm.expect(pm.response.json().error.code).to.eql(\"NOT_FOUND\"); });"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
