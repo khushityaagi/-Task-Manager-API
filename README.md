@@ -1,9 +1,11 @@
 ﻿
 # Task Manager API
 
-A RESTful backend application for creating, organizing and managing tasks, built with Django REST Framework, PostgreSQL and Docker.
+A RESTful backend application built with Django REST Framework and PostgreSQL for managing tasks and subtasks through structured API requests and natural-language instructions.
 
-The idea behind this project is to simplify task management by allowing users to create tasks through structured API requests or everyday English instructions. Beyond basic CRUD operations, the application focuses on reliable request handling, database consistency, natural-language processing and automated testing.
+The project goes beyond basic CRUD operations by handling duplicate requests, validating generated data, maintaining database consistency and supporting flexible task retrieval.
+
+**Python | Django REST Framework | PostgreSQL | Docker | Postman**
 
 ## Project Highlights
 
@@ -13,38 +15,32 @@ The idea behind this project is to simplify task management by allowing users to
 | Postman requests executed | 61 |
 | Postman assertions passed | 131/131 |
 | Automated tests passed | 7/7 |
-| Test success rate | 100% |
 | OpenAPI validation | Passed |
 
-## Features
+## Key Features
 
-- Create, retrieve, update and delete tasks.
-- Convert natural-language instructions into structured tasks.
-- Calculate due dates and recognize monthly recurrence.
-- Automatically break larger tasks into smaller subtasks.
-- Maintain parent-child task relationships with cascading deletion.
-- Prevent duplicate creation through idempotent requests.
-- Validate user input and generated task data before saving.
-- Ensure atomic database transactions during task breakdown.
-- Filter tasks by completion status and priority.
-- Search across task titles and descriptions.
-- Order tasks by creation date.
-- Paginate results with 10 tasks per page.
-- Return consistent and structured error responses.
+- Complete CRUD operations for tasks.
+- Natural-language task creation with due date extraction.
+- Monthly recurrence recognition.
+- Automatic breakdown of tasks into subtasks.
+- Parent-child relationships with cascading deletion.
+- Idempotent POST requests to prevent duplicate creation.
+- Input validation and structured error responses.
+- Atomic transactions for automatic task breakdown.
+- Filtering, searching, ordering and pagination.
 
 ## Technology Stack
 
-| Technology | Purpose |
+| Technology | Usage |
 |---|---|
-| Python | Backend development |
-| Django | Application framework |
-| Django REST Framework | REST API implementation |
-| PostgreSQL | Relational database |
+| Python | Backend logic |
+| Django | Application framework and ORM |
+| Django REST Framework | REST API development |
+| PostgreSQL | Database |
 | Docker Compose | Database containerization |
-| django-filter | Query filtering |
-| psycopg2-binary | PostgreSQL connectivity |
+| django-filter | API filtering |
 | Postman | API testing |
-| OpenAPI | API documentation |
+| OpenAPI 3.0.3 | API documentation |
 
 ## Project Structure
 
@@ -88,7 +84,7 @@ Task-Manager-API/
 - Python 3.14 (tested development version)
 - Git
 - Docker Desktop or Docker Engine with Compose
-- Postman (optional, for API testing)
+- Postman (optional)
 
 ### 1. Clone the repository
 
@@ -103,7 +99,7 @@ cd Task-Manager-API
 python -m venv .venv
 ```
 
-Activate on Windows:
+Activate on Windows PowerShell:
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
@@ -123,29 +119,27 @@ python -m pip install -r requirements.txt
 
 ### 4. Start PostgreSQL
 
-Make sure Docker is running.
+Ensure Docker is running.
 
 ```bash
 docker compose up -d
 ```
 
-Verify the database container:
+Verify that the database container is running:
 
 ```bash
 docker compose ps
 ```
 
-The application uses PostgreSQL with the following local configuration:
+The local database configuration is defined in `docker-compose.yml` and `config/settings.py`.
 
 | Parameter | Value |
 |---|---|
 | Database | task_manager |
-| Username | task_user |
+| User | task_user |
 | Host | 127.0.0.1 |
 | Port | 5432 |
 | Container | task_manager_db |
-
-Database configuration is available in `docker-compose.yml` and `config/settings.py`.
 
 ### 5. Apply migrations
 
@@ -153,28 +147,28 @@ Database configuration is available in `docker-compose.yml` and `config/settings
 python manage.py migrate
 ```
 
-### 6. Start the application
+### 6. Run the application
 
 ```bash
 python manage.py runserver
 ```
 
-The API is available at:
+Open the API in your browser:
 
 http://127.0.0.1:8000/api/tasks/
 
-The Django REST Framework browsable interface can be used to interact with the endpoints directly.
+No external AI service or API key is required.
 
-No external AI API key is required.
+## Database Design
 
-## Task Data Model
+The application uses a single Task model with a self-referencing foreign key to represent parent tasks and their subtasks.
 
 | Field | Type | Description |
 |---|---|---|
-| id | Integer | Automatically generated identifier |
-| title | String | Required task title |
+| id | Integer | Auto-generated identifier |
+| title | String | Required, maximum 255 characters |
 | description | Text | Required task description |
-| completed | Boolean | Defaults to false |
+| completed | Boolean | Default: false |
 | due_date | Date | Optional due date |
 | recurrence | String | Optional monthly recurrence |
 | priority | String | low, medium or high |
@@ -182,13 +176,13 @@ No external AI API key is required.
 | created_at | DateTime | Creation timestamp |
 | updated_at | DateTime | Last modification timestamp |
 
-Tasks use a self-referencing foreign key to establish parent-child relationships. Deleting a parent task also removes its associated subtasks.
+Priority defaults to `medium`. Deleting a parent task also deletes its associated subtasks. Nested subtasks are not permitted.
 
 ## API Reference
 
 Base URL: `http://127.0.0.1:8000`
 
-| Method | Endpoint | Description | Status |
+| Method | Endpoint | Description | Success Status |
 |---|---|---|---|
 | GET | `/api/tasks/` | List tasks | 200 |
 | POST | `/api/tasks/` | Create a task | 201 |
@@ -202,11 +196,11 @@ Base URL: `http://127.0.0.1:8000`
 | POST | `/api/tasks/{id}/breakdown/` | Generate subtasks | 201 |
 | GET | `/api/tasks/priority/{level}/` | Retrieve tasks by priority | 200 |
 
-Detailed request and response schemas are available in the [OpenAPI specification](openapi.yaml).
+Complete request and response schemas are available in the [OpenAPI specification](openapi.yaml).
 
 ## API Examples
 
-The following IDs, dates and timestamps are illustrative. Actual values depend on the database and execution time.
+The following examples use illustrative IDs, dates and timestamps. Each example assumes the referenced task exists.
 
 ### Create a Task
 
@@ -240,18 +234,16 @@ Response: `201 Created`
 }
 ```
 
-Title and description are required. Priority defaults to `medium`, and completion defaults to `false`.
+### Retrieve, Update and Delete Tasks
 
-### Retrieve, Update and Delete
-
-| Request | Example request body | Response |
+| Request | Example body | Response |
 |---|---|---|
-| `GET /api/tasks/1/` | None | 200, complete task object |
-| `PUT /api/tasks/1/` | `{"title":"Interview preparation","description":"Revise Python","priority":"high"}` | 200, updated task |
-| `PATCH /api/tasks/1/` | `{"completed":true}` | 200, updated task |
+| `GET /api/tasks/1/` | None | Complete task object |
+| `PUT /api/tasks/1/` | `{"title":"Interview preparation","description":"Practice Python"}` | Updated task object |
+| `PATCH /api/tasks/1/` | `{"completed":true}` | Updated task object |
 | `DELETE /api/tasks/1/` | None | 204, no response body |
 
-Requests for nonexistent tasks return `404 Not Found`.
+Retrieving, updating or deleting a nonexistent task returns `404 Not Found`.
 
 ### Natural-Language Task Creation
 
@@ -282,9 +274,9 @@ Response: `201 Created`
 }
 ```
 
-The parser extracts the task title and calculates the due date relative to the server's current local date.
+In this example, the reference date is November 28, 2026. The actual due date is calculated using the server's current local date.
 
-Monthly recurrence is also supported.
+Monthly recurrence example:
 
 ```json
 {
@@ -292,7 +284,7 @@ Monthly recurrence is also supported.
 }
 ```
 
-The next applicable due date is calculated, and recurrence is stored as `monthly`.
+The parser calculates the next applicable due date and stores `monthly` in the recurrence field.
 
 ### Create a Subtask
 
@@ -325,13 +317,13 @@ Response: `201 Created`
 }
 ```
 
-To retrieve the parent's subtasks:
+To retrieve the subtasks of a parent:
 
 `GET /api/tasks/1/subtasks/`
 
-The API returns `200 OK` with an array of complete subtask objects, or an empty array when no subtasks exist.
+Response: `200 OK`
 
-Nested subtasks are not allowed.
+Returns an array of complete subtask objects. If no subtasks exist, the response is `[]`.
 
 ### Automatic Task Breakdown
 
@@ -343,16 +335,7 @@ Request:
 {}
 ```
 
-For a parent task with the description:
-
-```text
-Practice DSA and revise Python
-```
-
-The API generates two subtasks:
-
-- Practice DSA
-- Revise Python
+For a parent task with the description `Practice DSA and revise Python`, the endpoint generates two subtasks.
 
 Response: `201 Created`
 
@@ -379,35 +362,35 @@ Response: `201 Created`
     "recurrence": null,
     "priority": "high",
     "parent": 1,
-    "created_at": "2026-11-28T10:15:00Z",
-    "updated_at": "2026-11-28T10:15:00Z"
+    "created_at": "2026-11-28T10:15:01Z",
+    "updated_at": "2026-11-28T10:15:01Z"
   }
 ]
 ```
 
-Each generated subtask inherits the parent's priority. All generated records are validated before saving, preventing partially created subtasks when the breakdown contains invalid data.
+Generated subtasks inherit the parent's priority. Every subtask is validated before any records are saved.
 
 ## Filtering, Search and Pagination
 
-| Feature | Example |
+| Feature | Query |
 |---|---|
-| Completed tasks | `/api/tasks/?completed=true` |
-| Incomplete tasks | `/api/tasks/?completed=false` |
-| Priority filter | `/api/tasks/?priority=high` |
-| Search | `/api/tasks/?search=rent` |
-| Newest first | `/api/tasks/?ordering=-created_at` |
-| Oldest first | `/api/tasks/?ordering=created_at` |
-| Pagination | `/api/tasks/?page=2` |
+| Completed tasks | `?completed=true` |
+| Incomplete tasks | `?completed=false` |
+| Priority | `?priority=high` |
+| Search | `?search=rent` |
+| Newest first | `?ordering=-created_at` |
+| Oldest first | `?ordering=created_at` |
+| Pagination | `?page=2` |
 
-Query parameters can be combined:
+These parameters can be combined in a single request:
 
 ```text
 /api/tasks/?completed=true&priority=high&search=rent&ordering=-created_at&page=2
 ```
 
-Both the task list and the custom priority endpoint return paginated results.
+The task list and custom priority endpoint return a maximum of 10 records per page.
 
-Example empty response:
+Example empty paginated response:
 
 ```json
 {
@@ -418,41 +401,40 @@ Example empty response:
 }
 ```
 
-Each page contains up to 10 task objects.
-
-The custom priority endpoint is available at:
+For priority-specific retrieval:
 
 ```text
 GET /api/tasks/priority/high/
 ```
 
-Valid priority levels are `low`, `medium` and `high`. Invalid levels return `400 Bad Request`.
+This returns a paginated list containing high-priority tasks. Supported levels are `low`, `medium` and `high`. An unsupported level returns HTTP 400.
 
 ## Implementation Details
 
 ### Natural-Language Processing
 
-The natural-language functionality is implemented in `tasks/ai.py` using a rule-based approach.
+The natural-language functionality is implemented in `tasks/ai.py` using regular expressions and Python date utilities.
 
-```python
-parse_task_text(text, today)
-```
+Two functions handle the processing:
 
-This function extracts the task title, preserves the description, identifies supported date expressions and returns structured task data.
+- `parse_task_text(text, today)` extracts a title, preserves the original description and interprets supported date and recurrence expressions.
+- `break_down_task(task)` splits a task description using commas and the word "and" to generate smaller tasks.
 
-```python
-break_down_task(task)
-```
+The implementation is deterministic and does not depend on an external language model.
 
-This function splits a parent task's description using commas and the word "and", generating individual subtask dictionaries.
+### Database Integrity
 
-Both functions return data that passes through `TaskSerializer` before database insertion.
+Both user-provided and generated task data pass through serializer validation before database insertion.
 
-The breakdown endpoint uses `transaction.atomic()` to ensure that all validated subtasks are saved together.
+For automatic breakdown, all generated subtasks are validated first and then saved inside a `transaction.atomic()` block. If any generated item is invalid, no subtasks are created.
+
+The self-referencing foreign key also ensures associated subtasks are removed when their parent is deleted.
 
 ### Idempotency
 
-Network failures or repeated client requests can cause duplicate records. To address this, the API supports an optional `Idempotency-Key` header on:
+Repeated requests can create duplicate database records, particularly when a client retries after a network failure.
+
+To prevent this, the following endpoints accept an optional `Idempotency-Key` header:
 
 - `POST /api/tasks/`
 - `POST /api/tasks/from-text/`
@@ -466,31 +448,28 @@ Idempotency-Key: task-create-001
 
 | Scenario | Behavior |
 |---|---|
-| New key | Process the request normally |
-| Same key and same request | Return the original successful response |
-| Same key and different body or endpoint | Return HTTP 422 |
+| New key | Process normally |
+| Same key, body and endpoint | Replay the original successful response |
+| Same key with a different body or endpoint | Return HTTP 422 |
 | Failed request | Allow the key to be reused |
-| No key provided | Process normally |
+| No key | Process normally |
 
-Database verification confirmed that retrying requests with the same key did not create duplicate records.
+Successful responses are stored in memory.
 
-Automated testing also confirmed that the natural-language parser executes only once during an idempotent retry.
+PostgreSQL verification confirmed that repeated requests with the same key did not create duplicate records. An automated test also verified that the parser was called only once during an idempotent retry.
 
 ## Validation and Error Handling
 
-The API validates both incoming requests and generated task data.
+Validation rules include:
 
-Validation includes:
-
-- Non-empty titles and descriptions.
-- Strict boolean values for completion status.
-- Valid calendar dates in YYYY-MM-DD format.
+- Non-empty string values for title and description.
+- Boolean values for completion status.
+- Valid calendar dates in `YYYY-MM-DD` format or null.
 - Supported priority values.
 - Valid parent-child relationships.
-- Prevention of nested subtasks.
 - Non-empty natural-language input.
 
-Example invalid request:
+Invalid request example:
 
 ```json
 {
@@ -516,7 +495,7 @@ Response: `400 Bad Request`
 }
 ```
 
-Example idempotency conflict:
+Example idempotency conflict: `422`
 
 ```json
 {
@@ -528,25 +507,42 @@ Example idempotency conflict:
 }
 ```
 
+Example invalid parser output: `502`
+
+```json
+{
+  "error": {
+    "code": "PARSER_INVALID_OUTPUT",
+    "message": "Parser returned invalid data",
+    "details": [
+      {
+        "field": "title",
+        "issue": "must not be empty"
+      }
+    ]
+  }
+}
+```
+
 ### HTTP Status Codes
 
-| Status | Meaning |
+| Status | Description |
 |---|---|
 | 200 | Successful request |
 | 201 | Resource created |
-| 204 | Successful deletion |
+| 204 | Resource deleted |
 | 400 | Invalid input or operation |
 | 404 | Resource not found |
 | 422 | Idempotency conflict |
 | 502 | Parser or breakdown failure |
 
-## Testing and Results
+## Testing and Verification
 
-The application was tested locally using Django automated tests, Postman, PowerShell, PostgreSQL queries and the VS Code debugger.
+Testing was performed using Django automated tests, Postman, PowerShell, PostgreSQL queries and the VS Code debugger.
 
 ### Automated Tests
 
-Run the test suite using:
+Run the test suite:
 
 ```bash
 python manage.py test tasks -v 2
@@ -555,42 +551,42 @@ python manage.py test tasks -v 2
 | Test Case | Result |
 |---|---|
 | Impossible date validation | Passed |
-| Invalid breakdown output | Passed |
 | Invalid parser output | Passed |
+| Incorrect parser output type | Passed |
+| Invalid breakdown output | Passed |
 | Nested subtask prevention | Passed |
 | Parser idempotency | Passed |
 | Unknown task ID | Passed |
-| Incorrect parser output type | Passed |
 
-All 7 automated tests passed successfully.
+**Result: 7 out of 7 automated tests passed.**
 
-### Postman Testing
+### Postman Collection
 
-A collection containing 61 API requests was executed against the local Django server on November 28, 2026.
+The Postman collection was executed against the local Django server connected to PostgreSQL on November 28, 2026.
 
 | Metric | Result |
 |---|---|
 | Requests executed | 61 |
-| Total assertions | 131 |
-| Passed assertions | 131 |
-| Failed assertions | 0 |
-| Skipped assertions | 0 |
+| Assertions passed | 131 |
+| Assertions failed | 0 |
+| Assertions skipped | 0 |
 | Execution errors | 0 |
-| Success rate | 100% |
-| Average response time | 29 ms |
-| Execution duration | 6.843 seconds |
 
-![Postman test results](evidence/03_postman_test_results.png)
+![Postman collection execution results](evidence/03_postman_test_results.png)
 
-To reproduce the results, import the [Postman collection](Task_Manager_API.postman_collection.json), start the application and run all requests in order for one iteration.
+To reproduce the tests:
 
-The collection creates and modifies test records, so it should be executed against a development database.
+1. Start PostgreSQL and the Django server.
+2. Import the [Postman collection](Task_Manager_API.postman_collection.json).
+3. Open Collection Runner.
+4. Select all requests and run one local iteration.
+5. Review the assertion results.
 
-### Invalid Parser Output Simulation
+The collection creates and modifies test records. Use a development database.
 
-One important test involved temporarily modifying the parser to return an empty task title.
+### Invalid Parser Output Test
 
-The API correctly rejected the generated data:
+The parser was temporarily modified to return an empty task title. This was done to verify that generated data cannot bypass validation.
 
 | Verification | Result |
 |---|---|
@@ -601,69 +597,72 @@ The API correctly rejected the generated data:
 
 The original parser implementation was restored after testing.
 
-This confirmed that invalid generated data does not reach the database.
-
-
-### Debugger Inspection
-
-Breakpoints were used to inspect generated task data before database insertion.
+### Debugging Evidence
 
 #### Natural-Language Parser
 
-The debugger confirms correct title extraction and due date calculation.
+A breakpoint was placed before the parser returned its result. The debugger was used to inspect the generated title, description and calculated due date.
 
-![Parser Debug Inspection](evidence/01_parser_debug_inspection.png)
+![Natural-language parser debugging](evidence/01_parser_debug_inspection.png)
 
 #### Automatic Task Breakdown
 
-The debugger confirms that two valid subtasks were generated with the inherited parent priority.
+A breakpoint was placed before the breakdown function returned its generated subtasks. The inspection confirmed that two subtasks were generated with the expected titles, completion status and inherited priority.
 
-![Breakdown Debug Inspection](evidence/02_breakdown_debug_inspection.png)
-
+![Automatic task breakdown debugging](evidence/02_breakdown_debug_inspection.png)
 
 ### Review of AI-Assisted Testing
 
-AI assistance was used to prepare the initial testing checklist. During review, additional edge cases were identified beyond standard successful API requests.
+The initial AI-assisted testing checklist focused primarily on standard API operations and successful responses.
 
-These included incorrect parser output types, duplicate parser execution, failed idempotency requests, nested subtasks, partially invalid breakdown output and database-level duplicate prevention.
+During review, additional edge cases were included:
 
-The additional cases were incorporated into manual and automated testing to verify behavior under failure conditions.
+- Invalid parser output and incorrect return types.
+- Repeated requests and duplicate parser execution.
+- Reusing idempotency keys after failed requests.
+- Invalid breakdown output and partial database changes.
+- Nested subtask prevention.
+- Database-level verification of cascading deletion and duplicate prevention.
+- Combined filtering, search, ordering and pagination.
 
-[View the complete testing checklist](TESTING_CHECKLIST.md)
+These cases were tested through automated tests, manual API requests and database inspection.
+
+[View the detailed testing checklist](TESTING_CHECKLIST.md)
 
 ## API Documentation
 
-The hand-written OpenAPI 3.0.3 specification includes all 11 API operations, request schemas, response schemas, query parameters, idempotency headers and error responses.
+The repository includes an OpenAPI 3.0.3 specification covering all 11 API operations, request and response schemas, query parameters, idempotency headers and error responses.
 
 [View OpenAPI specification](openapi.yaml)
 
-The specification was validated successfully using:
+The specification can be imported into Swagger Editor.
+
+To validate it locally:
 
 ```bash
+python -m pip install openapi-spec-validator
 openapi-spec-validator openapi.yaml
 ```
 
-Validation result:
+Recorded validation result:
 
 ```text
 openapi.yaml: OK
 ```
 
-## Design Limitations
+## Design Considerations
 
-This project is intended for local development and demonstrates REST API design, backend reliability and database integrity.
+The current implementation is intended for local development and backend evaluation.
 
-- Natural-language processing is rule-based rather than powered by an external LLM.
-- Monthly recurrence is stored as metadata; automatic scheduling is not implemented.
-- Idempotency keys are stored in memory and reset when the server restarts. They are not shared across multiple processes.
-- Production authentication, authorization and deployment are outside the current scope.
+- Natural-language processing supports predefined patterns rather than unrestricted language understanding.
+- Monthly recurrence is stored as metadata; automatic recurring task scheduling is not implemented.
+- Idempotency storage is process-local and resets when the server restarts.
+- Authentication, authorization and production deployment are outside the current scope.
 
-Persistent idempotency storage, authentication and advanced natural-language processing would be valuable next steps for a production version.
-
-Environment files, virtual environments and local development files are excluded from version control.
+For a production application, persistent idempotency storage, authentication and secure deployment configuration would be the next priorities.
 
 ## Author
 
 **Khushi Tyagi**
 
-[GitHub Profile](https://github.com/khushityaagi)
+[GitHub](https://github.com/khushityaagi)
