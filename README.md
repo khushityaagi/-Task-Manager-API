@@ -603,12 +603,23 @@ The original parser implementation was restored after testing.
 
 This confirmed that invalid generated data does not reach the database.
 
+
 ### Debugger Inspection
 
-Breakpoints were used to inspect the data produced by the natural-language parser and automatic breakdown functions before database insertion.
+Breakpoints were used to inspect generated task data before database insertion.
 
-- [Parser debugger inspection](evidence/01_parser_debug_inspection.png)
-- [Breakdown debugger inspection](evidence/02_breakdown_debug_inspection.png)
+#### Natural-Language Parser
+
+The debugger confirms correct title extraction and due date calculation.
+
+![Parser Debug Inspection](evidence/01_parser_debug_inspection.png)
+
+#### Automatic Task Breakdown
+
+The debugger confirms that two valid subtasks were generated with the inherited parent priority.
+
+![Breakdown Debug Inspection](evidence/02_breakdown_debug_inspection.png)
+
 
 ### Review of AI-Assisted Testing
 
